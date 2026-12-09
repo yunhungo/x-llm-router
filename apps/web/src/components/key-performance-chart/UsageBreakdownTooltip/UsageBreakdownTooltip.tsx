@@ -5,7 +5,7 @@
  */
 import type { KeyUsagePoint } from '@/types';
 
-import { formatBreakdownCost, formatShare, usageBreakdown } from './usage-breakdown';
+import { formatBreakdownCost, formatShare, usageBreakdown } from '@/components/key-performance-chart/usage-breakdown';
 import './UsageBreakdownTooltip.scss';
 
 type BreakdownPoint = Pick<KeyUsagePoint, 'bucket' | 'costUsd'> & ReturnType<typeof usageBreakdown>;

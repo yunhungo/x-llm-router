@@ -17,7 +17,7 @@ import {
 } from 'recharts';
 
 import type { KeyAnalyticsRange, KeyUsagePoint } from '../../types';
-import { UsageBreakdownTooltip } from './UsageBreakdownTooltip';
+import { UsageBreakdownTooltip } from './UsageBreakdownTooltip/UsageBreakdownTooltip';
 import { formatBreakdownCost, usageBreakdown } from './usage-breakdown';
 import './key-performance-chart.scss';
 
