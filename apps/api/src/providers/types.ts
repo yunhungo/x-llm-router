@@ -2,6 +2,7 @@ import type { ProviderRuntime } from '../services/providers';
 import type { TokenUsage } from '../services/usage';
 
 export type GatewayEndpoint = 'responses' | 'chat.completions';
+export type GatewayRequestEndpoint = GatewayEndpoint | 'messages';
 export type GatewayResponseMode = 'passthrough' | 'responses-to-chat-completions';
 
 export interface PreparedUpstreamRequest {

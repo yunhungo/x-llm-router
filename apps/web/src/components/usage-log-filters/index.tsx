@@ -1,15 +1,12 @@
 import { Search, X } from 'lucide-react';
 
-import type {
-  UsageLogFiltersState,
-  UsageLogStatusFilter,
+import {
+  usageEndpointLabel,
+  type UsageLogFiltersState,
+  type UsageLogStatusFilter,
 } from '../../features/usage/usage-log-pagination';
 import { DateRangePicker } from '../date-range-picker';
 import './usage-log-filters.css';
-
-function endpointLabel(endpoint: string) {
-  return endpoint === 'responses' ? '/responses' : '/chat/completions';
-}
 
 export function UsageLogFilters({
   filters,
@@ -80,7 +77,7 @@ export function UsageLogFilters({
           <option value="all">全部端点</option>
           {endpointOptions.map((endpoint) => (
             <option value={endpoint} key={endpoint}>
-              {endpointLabel(endpoint)}
+              {usageEndpointLabel(endpoint)}
             </option>
           ))}
         </select>

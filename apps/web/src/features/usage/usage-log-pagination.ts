@@ -10,6 +10,11 @@ export const DEFAULT_USAGE_LOG_WINDOW_DAYS = 7;
 
 export type UsageLogStatusFilter = 'all' | 'active' | 'success' | 'failed';
 
+export function usageEndpointLabel(endpoint: string): string {
+  if (endpoint === 'chat.completions') return '/chat/completions';
+  return `/${endpoint}`;
+}
+
 export interface UsageLogFiltersState {
   search: string;
   status: UsageLogStatusFilter;

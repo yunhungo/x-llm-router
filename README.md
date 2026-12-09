@@ -1,6 +1,6 @@
 # xRouter
 
-xRouter 是一个可自托管的 OpenAI 兼容 LLM 网关。管理端可以配置 Pi AI 预置或自定义 Provider、完成 GPT OAuth 设备授权、签发虚拟 Key，并查看调用统计、成本和 Langfuse / X-Otel 追踪；客户端统一通过 `/v1/responses` 或 `/v1/chat/completions` 访问。
+xRouter 是一个可自托管的 LLM 网关。管理端可以配置 Pi AI 预置或自定义 Provider、完成 GPT OAuth 设备授权、签发虚拟 Key，并查看调用统计、成本和 Langfuse / X-Otel 追踪。客户端可以调用 `/v1/responses`、`/v1/chat/completions` 和 `/v1/messages`。
 
 ## 界面预览
 
@@ -14,7 +14,7 @@ xRouter 是一个可自托管的 OpenAI 兼容 LLM 网关。管理端可以配�
 
 - ChatGPT OAuth：采用 Codex 官方设备码授权流程，访问令牌、刷新令牌和账号信息以 AES-256-GCM 加密保存。
 - Pi AI Provider：预置 OpenAI、OpenRouter、Anthropic、Google、xAI、Groq、DeepSeek 等 Provider，并允许注册自定义 OpenAI-compatible 上游。
-- 双协议网关：Pi AI 负责构建上游请求、解析流、归一化文本/思考/工具调用/用量；xRouter 对外暴露 Responses 与 Chat Completions 的 JSON 和 SSE。
+- 模型网关：Responses 和 Chat Completions 兼容客户端可使用 Pi AI 上游。Messages 客户端可直接转发至 DeepSeek 或 Anthropic 的 API Key 上游。
 - 虚拟 API Key：完整 Key 只显示一次；数据库只存 HMAC，支持 RPM、预算、过期时间和固定上游。
 - 用量与成本：逐请求记录 Token、状态、延迟、TTFT、TPS、缓存命中与成本，并提供天/周/月图表和异常请求下钻。
 - Langfuse SDK v5：每个虚拟 API Key 可选择独立的 Langfuse 或 X-Otel 项目，可配置输入输出采集和追踪上下文。
@@ -154,6 +154,10 @@ const response = await client.responses.create({
   input: 'Hello from xRouter',
 });
 ```
+
+Anthropic Messages 客户端可使用 `/v1/messages`，通过 `x-api-key` 或 Bearer 提交 xRouter 虚拟 Key。将 Key 绑定到对应的 DeepSeek 或 Anthropic API Key 连接。客户端传入的文档块、服务端工具、`anthropic-version` 和 `anthropic-beta` 会发往选中的上游。
+
+DeepSeek 客户端可用同一把虚拟 Key 向 `POST /v1/files` 提交一个 `text/plain` 文件，再在 `/v1/messages` 的文档块中使用返回的 `file_id`。文件在 DeepSeek 上保留一小时，文件编号只能由上传时的虚拟 Key 和上游连接使用。
 
 ## Langfuse 与 X-Otel
 

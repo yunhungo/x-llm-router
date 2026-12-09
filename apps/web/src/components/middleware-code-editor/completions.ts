@@ -101,7 +101,7 @@ export const middlewareCompletionOptions: readonly Completion[] = [
 
   property(
     'ctx.endpoint',
-    "'responses' | 'chat.completions'",
+    "'responses' | 'chat.completions' | 'messages'",
     '客户端调用的网关端点，可用于收窄 request.body。',
   ),
   property('ctx.requestId', 'string', '当前请求 ID。'),

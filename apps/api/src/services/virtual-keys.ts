@@ -71,8 +71,28 @@ export async function requireVirtualApiKey(
   request: FastifyRequest,
   reply: FastifyReply,
 ): Promise<void> {
+  await authenticateVirtualApiKey(request, reply);
+}
+
+export async function requireMessagesApiKey(
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<void> {
+  const header = request.headers['x-api-key'];
+  await authenticateVirtualApiKey(request, reply, typeof header === 'string' ? header : undefined);
+}
+
+async function authenticateVirtualApiKey(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  headerKey?: string,
+): Promise<void> {
   const authorization = request.headers.authorization;
-  if (!authorization?.startsWith('Bearer ')) {
+  const bearerKey = authorization?.startsWith('Bearer ')
+    ? authorization.slice('Bearer '.length)
+    : undefined;
+  const selectedKey = bearerKey ?? headerKey;
+  if (selectedKey === undefined) {
     await reply.code(401).send({
       error: {
         type: 'authentication_error',
@@ -83,7 +103,7 @@ export async function requireVirtualApiKey(
     return;
   }
 
-  const rawKey = authorization.slice('Bearer '.length).trim();
+  const rawKey = selectedKey.trim();
   if (!rawKey.startsWith('xr_')) {
     await reply.code(401).send({
       error: {

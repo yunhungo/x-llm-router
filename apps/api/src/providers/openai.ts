@@ -57,7 +57,7 @@ function addChatStreamUsage(body: Record<string, unknown>): void {
   body.stream_options = { ...options, include_usage: true };
 }
 
-class PassthroughStreamBridge implements GatewayStreamBridge {
+export class PassthroughStreamBridge implements GatewayStreamBridge {
   private readonly accumulator = new SseAccumulator();
 
   get usage() {

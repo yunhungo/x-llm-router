@@ -179,7 +179,3 @@ export function formatFullDate(value: string) {
     minute: '2-digit',
   });
 }
-
-export function endpointLabel(endpoint: string) {
-  return endpoint === 'responses' ? '/responses' : '/chat/completions';
-}

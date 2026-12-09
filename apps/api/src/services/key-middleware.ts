@@ -1,6 +1,6 @@
 import { Worker } from 'node:worker_threads';
 
-import type { GatewayEndpoint } from '../providers/types';
+import type { GatewayEndpoint, GatewayRequestEndpoint } from '../providers/types';
 
 export const DEFAULT_KEY_MIDDLEWARE_CODE = `/**
  * 客户端请求发往上游前执行。
@@ -75,7 +75,7 @@ export interface KeyMiddlewareMetadata {
     rpmLimit: number;
     provider: KeyMiddlewareProvider;
   };
-  endpoint: GatewayEndpoint;
+  endpoint: GatewayRequestEndpoint;
   requestId: string;
 }
 

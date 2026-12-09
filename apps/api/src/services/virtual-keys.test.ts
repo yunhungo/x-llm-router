@@ -11,7 +11,7 @@ vi.mock('../db/client', () => ({
   getPool: () => ({ query }),
 }));
 
-import { requireVirtualApiKey } from './virtual-keys';
+import { requireMessagesApiKey, requireVirtualApiKey } from './virtual-keys';
 
 function virtualKeyRow(rpmLimit: number) {
   return {
@@ -27,10 +27,10 @@ function virtualKeyRow(rpmLimit: number) {
   };
 }
 
-function requestWithKey(): FastifyRequest {
-  return {
-    headers: { authorization: 'Bearer xr_test-secret' },
-  } as FastifyRequest;
+function requestWithKey(
+  headers: FastifyRequest['headers'] = { authorization: 'Bearer xr_test-secret' },
+): FastifyRequest {
+  return { headers } as FastifyRequest;
 }
 
 function replyMock(): FastifyReply {
@@ -83,5 +83,29 @@ describe('virtual API key RPM limits', () => {
       error: expect.objectContaining({ code: 'rpm_limit_exceeded' }),
     });
     expect(request.routerKey).toBeUndefined();
+  });
+
+  it('accepts x-api-key for Messages and applies the same budget limit', async () => {
+    query.mockResolvedValueOnce({
+      rows: [{ ...virtualKeyRow(0), budget_usd: '1', spend_usd: '1' }],
+    });
+    const request = requestWithKey({ 'x-api-key': 'xr_test-secret' });
+    const reply = replyMock();
+
+    await requireMessagesApiKey(request, reply);
+
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(reply.code).toHaveBeenCalledWith(429);
+    expect(request.routerKey).toBeUndefined();
+  });
+
+  it('keeps bearer authentication for the existing OpenAI endpoints', async () => {
+    const request = requestWithKey({ 'x-api-key': 'xr_test-secret' });
+    const reply = replyMock();
+
+    await requireVirtualApiKey(request, reply);
+
+    expect(query).not.toHaveBeenCalled();
+    expect(reply.code).toHaveBeenCalledWith(401);
   });
 });

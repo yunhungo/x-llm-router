@@ -19,6 +19,7 @@ import { Button, PageHeader, Skeleton } from '../../components/ui';
 import {
   createDefaultUsageLogFilters,
   ESTIMATED_USAGE_LOG_ROW_HEIGHT,
+  usageEndpointLabel,
   usageLogFilterSearchParams,
   usageLogTimeRangeError,
 } from '../../features/usage/usage-log-pagination';
@@ -149,9 +150,7 @@ export function UsagePage() {
                         </td>
                         <td>
                           <div className='stack-cell'>
-                            <code>
-                              {log.endpoint === 'responses' ? '/responses' : '/chat/completions'}
-                            </code>
+                            <code>{usageEndpointLabel(log.endpoint)}</code>
                             <span title={log.requestId}>{log.requestId.slice(0, 14)}…</span>
                           </div>
                         </td>

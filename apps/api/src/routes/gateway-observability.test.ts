@@ -31,7 +31,8 @@ vi.mock('../services/providers', () => ({
   getProviderRuntime: async () => state.provider,
 }));
 
-vi.mock('../services/virtual-keys', () => ({
+vi.mock('../services/virtual-keys', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/virtual-keys')>()),
   requireVirtualApiKey: async (request: { routerKey?: VirtualApiKeyRecord }) => {
     request.routerKey = {
       id: 'gateway-verification',

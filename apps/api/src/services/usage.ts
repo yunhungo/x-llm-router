@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 
 import { getPool } from '../db/client';
 import { encryptJson } from '../lib/crypto';
+import type { GatewayRequestEndpoint } from '../providers/types';
 import { CNY_PER_USD } from '@x-router/contracts';
 import { prepareStoredJson, prepareStoredRequest } from './usage-details';
 
@@ -71,6 +72,22 @@ export function extractTokenUsage(payload: unknown): TokenUsage {
   return { inputTokens, cachedInputTokens, outputTokens, reasoningTokens, totalTokens };
 }
 
+export function extractMessagesTokenUsage(usage: Record<string, unknown>): TokenUsage {
+  const cachedInputTokens = numberValue(usage.cache_read_input_tokens);
+  const inputTokens =
+    numberValue(usage.input_tokens) +
+    numberValue(usage.cache_creation_input_tokens) +
+    cachedInputTokens;
+  const outputTokens = numberValue(usage.output_tokens);
+  return {
+    inputTokens,
+    cachedInputTokens,
+    outputTokens,
+    reasoningTokens: null,
+    totalTokens: inputTokens + outputTokens,
+  };
+}
+
 export interface ModelPrice {
   inputPerMillion: number;
   cachedInputPerMillion: number;
@@ -102,7 +119,7 @@ export type UsageCallStatus = 'processing' | 'thinking' | 'responding' | 'comple
 export async function beginUsage(input: {
   requestId: string;
   virtualApiKeyId: string;
-  endpoint: 'responses' | 'chat.completions';
+  endpoint: GatewayRequestEndpoint;
   requestedModel: string;
 }): Promise<void> {
   await getPool().query(
@@ -210,7 +227,7 @@ export async function recordUsage(input: {
   virtualApiKeyId: string;
   providerConnectionId?: string;
   provider?: string;
-  endpoint: 'responses' | 'chat.completions';
+  endpoint: GatewayRequestEndpoint;
   requestedModel: string;
   model: string;
   statusCode: number;

@@ -17,7 +17,7 @@ const usageLogQuerySchema = z
     search: z.string().trim().min(1).max(160).optional(),
     status: z.enum(['all', 'active', 'success', 'failed']).default('all'),
     model: z.string().trim().min(1).max(120).optional(),
-    endpoint: z.enum(['responses', 'chat.completions']).optional(),
+    endpoint: z.enum(['responses', 'chat.completions', 'messages']).optional(),
     keyId: z.string().uuid().optional(),
     provider: z.string().trim().min(1).max(120).optional(),
     metric: z.enum(['recent', 'errors', 'latency', 'ttft', 'tps']).default('recent'),

@@ -8,7 +8,7 @@ import type { ModelCatalog, ModelCatalogRefresh } from '@x-router/contracts';
 import { getPool } from '../db/client';
 import { decryptJson, encryptJson } from '../lib/crypto';
 import { getPiProviderDefinition } from '../providers/pi-ai';
-import type { GatewayEndpoint } from '../providers/types';
+import type { GatewayEndpoint, GatewayRequestEndpoint } from '../providers/types';
 import {
   codexClientHeaders,
   discoverOpenAiModels,
@@ -217,7 +217,7 @@ export function refreshProviderModels(
 export async function getProviderRuntime(
   preferredId: string | null,
   sessionId: string,
-  _endpoint: GatewayEndpoint,
+  _endpoint: GatewayRequestEndpoint,
 ): Promise<ProviderRuntime> {
   const result = await getPool().query<ProviderRow>(
     `SELECT id, name, provider, auth_type, api_mode, credentials_ciphertext, account_id, base_url,

@@ -16,10 +16,13 @@ import { UsageLogLoadStatus } from '../../../../components/usage-log-load-status
 import { isUsageLogActive, UsageLogStatusBadge } from '../../../../components/usage-log-status';
 import { UsageLogTokenSummary } from '../../../../components/usage-log-token-summary';
 import { Button, Skeleton } from '../../../../components/ui';
-import type { UsageLogFiltersState } from '../../../../features/usage/usage-log-pagination';
-import { ESTIMATED_USAGE_LOG_ROW_HEIGHT } from '../../../../features/usage/usage-log-pagination';
+import {
+  ESTIMATED_USAGE_LOG_ROW_HEIGHT,
+  usageEndpointLabel,
+  type UsageLogFiltersState,
+} from '../../../../features/usage/usage-log-pagination';
 import type { KeyUsageLog } from '../../../../types';
-import { endpointLabel, formatDate, integer, type LogDrilldown } from '../../key-detail-model';
+import { formatDate, integer, type LogDrilldown } from '../../key-detail-model';
 import './logs-panel.scss';
 
 interface LogsPanelProps {
@@ -179,7 +182,7 @@ export function LogsPanel({
                           />
                         </td>
                         <td>
-                          <code>{endpointLabel(log.endpoint)}</code>
+                          <code>{usageEndpointLabel(log.endpoint)}</code>
                           <small>{log.providerName ?? '—'}</small>
                         </td>
                         <td>

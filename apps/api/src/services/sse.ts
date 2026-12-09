@@ -1,4 +1,4 @@
-import { emptyUsage, extractTokenUsage, type TokenUsage } from './usage';
+import { emptyUsage, extractMessagesTokenUsage, extractTokenUsage, type TokenUsage } from './usage';
 
 interface ChatToolCallAccumulator {
   id?: string;
@@ -25,6 +25,8 @@ export class SseAccumulator {
   private readonly outputItems = new Map<number, Record<string, unknown>>();
   private readonly chatChoices = new Map<number, ChatChoiceAccumulator>();
   private chatCompletionMetadata: Record<string, unknown> = {};
+  private messagesUsage: Record<string, unknown> = {};
+  private messagesText: string[] = [];
   usage: TokenUsage = emptyUsage();
   completedResponse: Record<string, unknown> | null = null;
   errorCode: string | undefined;
@@ -49,6 +51,7 @@ export class SseAccumulator {
     if (!data || data === '[DONE]') return;
     try {
       const payload = JSON.parse(data) as Record<string, unknown>;
+      if (this.accumulateMessages(payload)) return;
       const hasVisibleResponsesDelta =
         (payload.type === 'response.output_text.delta' ||
           payload.type === 'response.function_call_arguments.delta') &&
@@ -117,12 +120,51 @@ export class SseAccumulator {
       }
       if (payload.type === 'error') {
         const error = payload.error;
-        if (error && typeof error === 'object' && 'code' in error) {
-          this.errorCode = String((error as { code: unknown }).code);
+        if (error && typeof error === 'object') {
+          const { code, type } = error as Record<string, unknown>;
+          if (code !== undefined || typeof type === 'string') this.errorCode = String(code ?? type);
         }
       }
     } catch {
       // Ignore non-JSON keepalive frames while preserving the original stream for the client.
+    }
+  }
+
+  private accumulateMessages(payload: Record<string, unknown>): boolean {
+    switch (payload.type) {
+      case 'message_start':
+      case 'message_delta': {
+        const message = payload.message;
+        const usage =
+          message && typeof message === 'object' && 'usage' in message
+            ? message.usage
+            : payload.usage;
+        if (usage && typeof usage === 'object') {
+          Object.assign(this.messagesUsage, usage);
+          this.usage = extractMessagesTokenUsage(this.messagesUsage);
+        }
+        return true;
+      }
+      case 'content_block_delta': {
+        const delta = payload.delta;
+        if (!delta || typeof delta !== 'object' || !('type' in delta)) return true;
+        if (delta.type === 'text_delta' && 'text' in delta && typeof delta.text === 'string') {
+          this.messagesText.push(delta.text);
+          if (delta.text.length) {
+            this.hasGeneratedOutput = true;
+            this.hasVisibleOutput = true;
+          }
+        }
+        if (delta.type === 'thinking_delta' || delta.type === 'input_json_delta') {
+          this.hasGeneratedOutput = true;
+        }
+        return true;
+      }
+      case 'message_stop':
+        this.completedResponse = { content: this.messagesText.join(''), usage: this.messagesUsage };
+        return true;
+      default:
+        return false;
     }
   }
 

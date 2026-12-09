@@ -1,6 +1,6 @@
 /**
  * @created 2026-08-10
- * @description 负责 OpenAI 兼容网关的请求转发、响应转换与用量追踪。
+ * @description 负责模型网关的请求转发、响应转换与用量追踪。
  * @author yunhungo
  */
 import { randomUUID } from 'node:crypto';
@@ -9,6 +9,9 @@ import { once } from 'node:events';
 import { propagateAttributes, startObservation } from '@langfuse/tracing';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
+import { prepareMessagesRequest } from '../providers/anthropic';
+import { resolveDeepSeekFileReferences } from '../providers/deepseek-files';
+import { PassthroughStreamBridge } from '../providers/openai';
 import { getProviderAdapter } from '../providers/registry';
 import {
   piErrorMessage,
@@ -17,7 +20,7 @@ import {
   tokenUsageFromPi,
 } from '../providers/pi-ai';
 import { finalOpenAiResponse, PiOpenAiStreamSerializer } from '../providers/pi-openai';
-import type { GatewayEndpoint } from '../providers/types';
+import type { GatewayEndpoint, GatewayRequestEndpoint } from '../providers/types';
 import { defaultLangfuseSettings, isLangfuseDiagnosticsEnabled } from '../services/langfuse';
 import {
   createKeyMiddlewareSession,
@@ -26,24 +29,27 @@ import {
 } from '../services/key-middleware';
 import { getProviderRuntime, type ProviderRuntime } from '../services/providers';
 import { buildCurl, SseDetailCollector } from '../services/usage-details';
-import { requireVirtualApiKey } from '../services/virtual-keys';
+import { requireMessagesApiKey, requireVirtualApiKey } from '../services/virtual-keys';
 import {
   beginUsage,
   emptyUsage,
+  extractMessagesTokenUsage,
   extractTokenUsage,
   recordUsage,
   updateUsageCallStatus,
   type TokenUsage,
   type UsageCallStatus,
 } from '../services/usage';
+import { filesRoutes } from './files';
 
 type ActiveUsageCallStatus = Extract<UsageCallStatus, 'thinking' | 'responding'>;
 
-function errorCodeFromPayload(payload: unknown): string | undefined {
+function errorCodeFromPayload(payload: unknown, messages = false): string | undefined {
   if (!payload || typeof payload !== 'object') return undefined;
   const error = (payload as Record<string, unknown>).error;
   if (!error || typeof error !== 'object') return undefined;
-  const code = (error as Record<string, unknown>).code;
+  const fields = error as Record<string, unknown>;
+  const code = fields.code ?? (messages ? fields.type : undefined);
   return code === undefined ? undefined : String(code);
 }
 
@@ -485,7 +491,7 @@ async function executePiGateway(input: {
 }
 
 async function gatewayHandler(
-  endpoint: GatewayEndpoint,
+  endpoint: GatewayRequestEndpoint,
   request: FastifyRequest,
   reply: FastifyReply,
 ): Promise<void> {
@@ -664,7 +670,7 @@ async function gatewayHandler(
       if (!reply.raw.writableEnded) abortController.abort();
     });
 
-    if (provider.authType === 'api_key') {
+    if (endpoint !== 'messages' && provider.authType === 'api_key') {
       const piResult = await executePiGateway({
         endpoint,
         body,
@@ -702,8 +708,41 @@ async function gatewayHandler(
         },
       });
     } else {
-      const adapter = getProviderAdapter(provider.provider);
-      const prepared = adapter.prepareRequest(endpoint, body, provider);
+      const prepared = (() => {
+        if (endpoint === 'messages') {
+          const outboundBody =
+            provider.provider === 'deepseek' && body.messages !== undefined
+              ? {
+                  ...body,
+                  messages: resolveDeepSeekFileReferences(body.messages, {
+                    keyId: key.id,
+                    providerId: provider.id,
+                  }),
+                }
+              : body;
+          const prepared = prepareMessagesRequest(provider, outboundBody, request.headers);
+          return {
+            url: prepared.url.toString(),
+            body: prepared.body,
+            headers: prepared.headers,
+            clientWantsStream: prepared.body.stream === true,
+            expectsSseOnSuccess: false,
+            transformJson: (payload: unknown) => payload,
+            createStreamBridge: () => new PassthroughStreamBridge(),
+          };
+        }
+        const adapter = getProviderAdapter(provider.provider);
+        const prepared = adapter.prepareRequest(endpoint, body, provider);
+        return {
+          url: `${provider.baseUrl}${prepared.path}`,
+          body: prepared.body,
+          headers: { authorization: provider.authorization },
+          clientWantsStream: prepared.clientWantsStream,
+          expectsSseOnSuccess: prepared.expectsSseOnSuccess,
+          transformJson: (payload: unknown) => adapter.transformJsonResponse(prepared, payload),
+          createStreamBridge: () => adapter.createStreamBridge(prepared),
+        };
+      })();
       model = String(prepared.body.model);
       observation.update({
         model,
@@ -715,11 +754,11 @@ async function gatewayHandler(
           providerConnectionId: provider.id,
         },
       });
-      const upstreamUrl = `${provider.baseUrl}${prepared.path}`;
+      const upstreamUrl = prepared.url;
       const upstreamHeaders = {
         ...provider.headers,
         ...middlewareUpstreamHeaders,
-        authorization: provider.authorization,
+        ...prepared.headers,
         'content-type': 'application/json',
         accept: prepared.body.stream === true ? 'text/event-stream' : 'application/json',
         'x-request-id': requestId,
@@ -744,6 +783,7 @@ async function gatewayHandler(
         headers: upstreamHeaders,
         body: JSON.stringify(prepared.body),
         signal: abortController.signal,
+        ...(endpoint === 'messages' ? { redirect: 'error' as const } : {}),
       });
       statusCode = upstream.status;
       const contentType = upstream.headers.get('content-type') ?? 'application/json';
@@ -752,7 +792,7 @@ async function gatewayHandler(
         (prepared.expectsSseOnSuccess && upstream.ok);
 
       if (upstreamIsEventStream) {
-        const bridge = adapter.createStreamBridge(prepared);
+        const bridge = prepared.createStreamBridge();
         const detailCollector = new SseDetailCollector();
         let streamResponse: KeyMiddlewareResponse | undefined;
         if (prepared.clientWantsStream) {
@@ -851,14 +891,21 @@ async function gatewayHandler(
         } catch {
           payload = { error: { type: 'api_error', message: text || upstream.statusText } };
         }
-        const transformedPayload = adapter.transformJsonResponse(prepared, payload);
+        const transformedPayload = prepared.transformJson(payload);
         upstreamResponse = {
           status: upstream.status,
           headers: Object.fromEntries(upstream.headers.entries()),
           body: payload,
         };
-        usage = extractTokenUsage(transformedPayload);
-        errorCode = errorCodeFromPayload(transformedPayload);
+        const messageUsage =
+          endpoint === 'messages' && payload && typeof payload === 'object' && 'usage' in payload
+            ? payload.usage
+            : undefined;
+        usage =
+          messageUsage && typeof messageUsage === 'object'
+            ? extractMessagesTokenUsage({ ...messageUsage })
+            : extractTokenUsage(transformedPayload);
+        errorCode = errorCodeFromPayload(transformedPayload, endpoint === 'messages');
         const outgoing = await sendCompleteResponse({
           reply,
           ...(middlewareSession ? { middleware: middlewareSession } : {}),
@@ -867,7 +914,7 @@ async function gatewayHandler(
           body: transformedPayload,
         });
         statusCode = outgoing.status;
-        errorCode = errorCodeFromPayload(outgoing.body) ?? errorCode;
+        errorCode = errorCodeFromPayload(outgoing.body, endpoint === 'messages') ?? errorCode;
         traceOutput = outputForTrace(outgoing.body);
       }
     }
@@ -983,10 +1030,14 @@ async function gatewayHandler(
 }
 
 export async function gatewayRoutes(app: FastifyInstance): Promise<void> {
+  await app.register(filesRoutes);
   app.post('/v1/responses', { onRequest: requireVirtualApiKey }, async (request, reply) =>
     gatewayHandler('responses', request, reply),
   );
   app.post('/v1/chat/completions', { onRequest: requireVirtualApiKey }, async (request, reply) =>
     gatewayHandler('chat.completions', request, reply),
+  );
+  app.post('/v1/messages', { onRequest: requireMessagesApiKey }, async (request, reply) =>
+    gatewayHandler('messages', request, reply),
   );
 }
