@@ -1,3 +1,8 @@
+/**
+ * @created 2026-08-28
+ * @description 提供调用记录的端点标签、筛选参数与分页逻辑。
+ * @author yunhungo
+ */
 import { relativeDateRange } from '../../date-range';
 export { dateRangeError as usageLogTimeRangeError } from '../../date-range';
 import type { UsageLog } from '../../types';

@@ -1,3 +1,8 @@
+/**
+ * @created 2026-08-11
+ * @description 定义网关端点、上游适配器和流式响应的契约。
+ * @author yunhungo
+ */
 import type { ProviderRuntime } from '../services/providers';
 import type { TokenUsage } from '../services/usage';
 

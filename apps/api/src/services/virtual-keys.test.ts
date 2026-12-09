@@ -1,3 +1,8 @@
+/**
+ * @created 2026-08-12
+ * @description 验证虚拟 Key 的鉴权、频率和预算限制。
+ * @author yunhungo
+ */
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 

@@ -1,3 +1,8 @@
+/**
+ * @created 2026-08-10
+ * @description 管理虚拟 Key 并校验网关请求的身份与配额。
+ * @author yunhungo
+ */
 import { randomUUID } from 'node:crypto';
 
 import type { FastifyReply, FastifyRequest } from 'fastify';

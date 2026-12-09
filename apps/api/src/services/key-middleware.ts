@@ -1,3 +1,8 @@
+/**
+ * @created 2026-08-26
+ * @description 定义并运行虚拟 Key 的请求与响应中间件。
+ * @author yunhungo
+ */
 import { Worker } from 'node:worker_threads';
 
 import type { GatewayEndpoint, GatewayRequestEndpoint } from '../providers/types';

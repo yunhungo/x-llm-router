@@ -1,3 +1,8 @@
+/**
+ * @created 2026-08-10
+ * @description 解析 SSE 事件并汇总输出、错误和 Token 用量。
+ * @author yunhungo
+ */
 import { emptyUsage, extractMessagesTokenUsage, extractTokenUsage, type TokenUsage } from './usage';
 
 interface ChatToolCallAccumulator {

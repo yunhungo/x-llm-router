@@ -1,3 +1,8 @@
+/**
+ * @created 2026-08-11
+ * @description 适配 OpenAI 上游的请求、响应和流式事件。
+ * @author yunhungo
+ */
 import type { ProviderRuntime } from '../services/providers';
 import { SseAccumulator } from '../services/sse';
 import {

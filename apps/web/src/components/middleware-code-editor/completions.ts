@@ -1,3 +1,8 @@
+/**
+ * @created 2026-08-26
+ * @description 定义中间件代码编辑器的自动补全选项。
+ * @author yunhungo
+ */
 import type { Completion } from '@codemirror/autocomplete';
 
 type CompletionKind = 'property' | 'function';
