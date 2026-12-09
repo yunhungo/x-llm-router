@@ -1,0 +1,4 @@
+interface:
+  display_name: "部署 xRouter 到 QNAP"
+  short_description: "通过 SSH 自动脚本安全更新并验证 xRouter"
+  default_prompt: "使用 $deploy-xrouter-qnap 直接运行仓库部署脚本，将 xRouter 更新到 QNAP 并验证运行版本。"
