@@ -9,7 +9,11 @@ import { getPool } from '../db/client';
 import { encryptJson } from '../lib/crypto';
 import type { GatewayRequestEndpoint } from '../providers/types';
 import { CNY_PER_USD } from '@x-router/contracts';
-import { prepareStoredJson, prepareStoredRequest } from './usage-details';
+import {
+  prepareStoredJson,
+  prepareStoredMessagesResponse,
+  prepareStoredRequest,
+} from './usage-details';
 
 export interface TokenUsage {
   inputTokens: number;
@@ -346,7 +350,11 @@ export async function recordUsage(input: {
             : JSON.stringify(prepareStoredRequest(input.details.upstreamRequest)),
           input.details.upstreamResponse === undefined
             ? null
-            : JSON.stringify(prepareStoredJson(input.details.upstreamResponse)),
+            : JSON.stringify(
+                input.endpoint === 'messages'
+                  ? prepareStoredMessagesResponse(input.details.upstreamResponse)
+                  : prepareStoredJson(input.details.upstreamResponse),
+              ),
           input.details.error === undefined
             ? null
             : JSON.stringify(prepareStoredJson(input.details.error)),

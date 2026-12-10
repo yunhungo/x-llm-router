@@ -1,9 +1,15 @@
+/**
+ * @created 2026-08-11
+ * @description 采集、脱敏并限制调用明细的存储大小。
+ * @author yunhungo
+ */
 import type { FastifyInstance } from 'fastify';
 
 import { getPool } from '../db/client';
+import { jsonRecord, limitStoredMessagesResponse, MessagesStreamSnapshot } from './messages-stream';
 
 const REDACTED = '[REDACTED]';
-const MAX_STORED_JSON_BYTES = 256 * 1024;
+export const MAX_STORED_JSON_BYTES = 256 * 1024;
 const RETENTION_INTERVAL_MS = 6 * 60 * 60 * 1_000;
 const sensitiveKeys = new Set([
   'authorization',
@@ -85,6 +91,15 @@ function capStoredJson(sanitized: unknown, maxBytes: number): unknown {
 
 export function prepareStoredJson(value: unknown, maxBytes = MAX_STORED_JSON_BYTES): unknown {
   return capStoredJson(redactSensitive(value), maxBytes);
+}
+
+export function prepareStoredMessagesResponse(value: unknown): unknown {
+  const sanitized = redactSensitive(value);
+  const response = jsonRecord(sanitized);
+  return (
+    (response && limitStoredMessagesResponse(response, MAX_STORED_JSON_BYTES)) ??
+    capStoredJson(sanitized, MAX_STORED_JSON_BYTES)
+  );
 }
 
 export function prepareStoredRequest(value: unknown, maxBytes = MAX_STORED_JSON_BYTES): unknown {
@@ -284,12 +299,17 @@ export function buildStoredRequestJavaScript(
 
 export class SseDetailCollector {
   private readonly decoder = new TextDecoder();
+  private readonly messages: MessagesStreamSnapshot | undefined;
   private buffer = '';
   private readonly events: unknown[] = [];
   private completedResponse: unknown;
   private totalBytes = 0;
   private storedEventBytes = 0;
   private truncated = false;
+
+  constructor(protocol?: 'messages') {
+    if (protocol === 'messages') this.messages = new MessagesStreamSnapshot(MAX_STORED_JSON_BYTES);
+  }
 
   feed(chunk: Uint8Array, final = false): void {
     this.totalBytes += chunk.byteLength;
@@ -302,6 +322,7 @@ export class SseDetailCollector {
   }
 
   snapshot(): unknown {
+    if (this.messages) return this.messages.snapshot();
     if (this.completedResponse !== undefined) return this.completedResponse;
     return {
       stream: true,
@@ -319,7 +340,12 @@ export class SseDetailCollector {
       .join('\n');
     if (!data || data === '[DONE]') return;
     try {
-      const event = JSON.parse(data) as Record<string, unknown>;
+      const event = jsonRecord(JSON.parse(data));
+      if (!event) return;
+      if (this.messages) {
+        this.messages.add(event);
+        return;
+      }
       if (event.type === 'response.completed' && event.response !== undefined) {
         this.completedResponse = event.response;
       }

@@ -1,9 +1,15 @@
+/**
+ * @created 2026-08-11
+ * @description 验证调用明细的脱敏、限制和流式响应保存。
+ * @author yunhungo
+ */
 import { describe, expect, it } from 'vitest';
 
 import {
   buildCurl,
   buildStoredRequestCurl,
   prepareStoredJson,
+  prepareStoredMessagesResponse,
   prepareStoredRequest,
   redactSensitive,
   SseDetailCollector,
@@ -129,5 +135,34 @@ describe('usage detail storage', () => {
       true,
     );
     expect(collector.snapshot()).toEqual({ id: 'resp_1', output: [] });
+  });
+
+  it('keeps the title and URL when an individual source is too large to store', () => {
+    const source = { type: 'web_search_result', title: 'Reference', url: 'https://example.test' };
+    const result = prepareStoredMessagesResponse({
+      status: 200,
+      body: {
+        type: 'message',
+        content: [
+          {
+            type: 'web_search_tool_result',
+            tool_use_id: 'tool_1',
+            content: [{ ...source, encrypted_content: 'x'.repeat(300 * 1024) }],
+          },
+          { type: 'text', text: 'The answer.' },
+        ],
+      },
+    });
+
+    expect(result).toMatchObject({
+      body: {
+        content: [
+          { type: 'web_search_tool_result', tool_use_id: 'tool_1', content: [source] },
+          { type: 'text', text: 'The answer.' },
+        ],
+        _capture: { truncated: true },
+      },
+    });
+    expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(256 * 1024);
   });
 });

@@ -7,6 +7,7 @@ import Fastify from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { gatewayRoutes } from './gateway';
+import { usageDetailRoutes } from './usage-details';
 import { recordUsage } from '../services/usage';
 import { sealDeepSeekFile } from '../providers/deepseek-files';
 import { setRuntimeSecretsForTests } from '../runtime-secrets';
@@ -19,19 +20,34 @@ const fixture = vi.hoisted(() => ({
   stream: false,
   provider: 'openai',
   keyId: 'fixture-key',
+  persistUsage: false,
   body: { id: 'fixture-response', choices: [{ message: { content: 'ok' } }] },
 }));
+const { usageQuery } = vi.hoisted(() => ({ usageQuery: vi.fn() }));
+
+vi.mock('../db/client', () => ({
+  getPool: () => ({
+    query: usageQuery,
+    connect: async () => ({ query: usageQuery, release: vi.fn() }),
+  }),
+}));
+vi.mock('../lib/admin-auth', () => ({ requireAdmin: async () => undefined }));
 
 vi.mock('@langfuse/tracing', () => ({
   propagateAttributes: (_attributes: unknown, run: () => unknown) => run(),
   startObservation: () => ({ update: vi.fn(), end: vi.fn() }),
 }));
-vi.mock('../services/usage', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../services/usage')>()),
-  beginUsage: vi.fn(),
-  updateUsageCallStatus: vi.fn().mockResolvedValue(undefined),
-  recordUsage: vi.fn().mockResolvedValue({ costUsd: 0 }),
-}));
+vi.mock('../services/usage', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../services/usage')>();
+  return {
+    ...real,
+    beginUsage: vi.fn(),
+    updateUsageCallStatus: vi.fn().mockResolvedValue(undefined),
+    recordUsage: vi.fn(async (input: Parameters<typeof real.recordUsage>[0]) =>
+      fixture.persistUsage ? real.recordUsage(input) : { costUsd: 0 },
+    ),
+  };
+});
 vi.mock('../services/virtual-keys', () => {
   const requireTestKey = async (request: object) => {
     Object.assign(request, {
@@ -110,7 +126,9 @@ beforeEach(async () => {
     stream: false,
     provider: 'openai',
     keyId: 'fixture-key',
+    persistUsage: false,
   });
+  usageQuery.mockReset().mockResolvedValue({ rows: [], rowCount: 0 });
   app = Fastify();
   await app.register(gatewayRoutes);
 });
@@ -168,6 +186,145 @@ describe.each(['/v1/chat/completions', '/v1/responses'])('%s response media type
 });
 
 describe('/v1/messages', () => {
+  it.each([
+    { repetitions: 1, clipped: false },
+    { repetitions: 36, clipped: true },
+  ])(
+    'saves late search results in long DeepSeek streams (clipped thinking: $clipped)',
+    async ({ repetitions, clipped }) => {
+      fixture.provider = 'deepseek';
+      fixture.middleware = false;
+      fixture.persistUsage = true;
+      await app.register(usageDetailRoutes);
+      const id = '92f3b639-9985-4d36-acc5-67a0c427324b';
+      let writtenResponse = '';
+      usageQuery.mockImplementation(async (sql: string, values?: unknown[]) => {
+        if (sql.includes('RETURNING id')) return { rows: [{ id }], rowCount: 1 };
+        if (sql.includes('INSERT INTO usage_log_details')) {
+          writtenResponse = String(values?.[7]);
+        }
+        if (sql.includes('LEFT JOIN usage_log_details')) {
+          return {
+            rows: [
+              {
+                id,
+                endpoint: 'messages',
+                gatewayCurl: 'fixture curl',
+                clientRequest: {},
+                upstreamRequest: {},
+                upstreamResponse: JSON.parse(writtenResponse),
+              },
+            ],
+            rowCount: 1,
+          };
+        }
+        return { rows: [], rowCount: 0 };
+      });
+      const searchResult = {
+        type: 'web_search_tool_result',
+        tool_use_id: 'search_1',
+        content: [
+          { type: 'web_search_result', title: 'Late result', url: 'https://example.test/result' },
+        ],
+      };
+      const citation = {
+        type: 'web_search_result_location',
+        title: 'Late result',
+        url: 'https://example.test/result',
+      };
+      const thinking = '汉字'.repeat(repetitions);
+      const answer = 'The search returned one result.';
+      const events = [
+        { type: 'message_start', message: { id: 'msg_1', type: 'message', content: [] } },
+        {
+          type: 'content_block_start',
+          index: 0,
+          content_block: { type: 'thinking', thinking: '', signature: '' },
+        },
+        ...Array.from({ length: 3000 }, () => ({
+          type: 'content_block_delta',
+          index: 0,
+          delta: { type: 'thinking_delta', thinking },
+        })),
+        { type: 'content_block_stop', index: 0 },
+        {
+          type: 'content_block_start',
+          index: 1,
+          content_block: {
+            type: 'server_tool_use',
+            id: 'search_1',
+            name: 'web_search',
+            input: { query: 'fixture' },
+          },
+        },
+        { type: 'content_block_stop', index: 1 },
+        { type: 'content_block_start', index: 2, content_block: searchResult },
+        { type: 'content_block_stop', index: 2 },
+        { type: 'content_block_start', index: 3, content_block: { type: 'text', text: '' } },
+        { type: 'content_block_delta', index: 3, delta: { type: 'text_delta', text: answer } },
+        { type: 'content_block_delta', index: 3, delta: { type: 'citations_delta', citation } },
+        { type: 'content_block_stop', index: 3 },
+        {
+          type: 'message_delta',
+          delta: { stop_reason: 'end_turn' },
+          usage: { output_tokens: 3000 },
+        },
+        { type: 'message_stop' },
+      ];
+      const stream = events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join('');
+      expect(Buffer.byteLength(stream)).toBeGreaterThan(256 * 1024);
+      const bytes = Buffer.from(stream);
+      const chunks = new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (let offset = 0; offset < bytes.length; offset += 4093) {
+            controller.enqueue(bytes.subarray(offset, offset + 4093));
+          }
+          controller.close();
+        },
+      });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(
+          new Response(chunks, {
+            headers: { 'content-type': 'text/event-stream', 'set-cookie': 'private=fixture' },
+          }),
+        ),
+      );
+
+      const clientResponse = await app.inject({
+        method: 'POST',
+        url: '/v1/messages',
+        payload: { model: 'deepseek-flash', stream: true, messages: [] },
+      });
+      expect(clientResponse.statusCode).toBe(200);
+      expect(clientResponse.rawPayload.equals(bytes)).toBe(true);
+      expect(Buffer.byteLength(writtenResponse)).toBeLessThanOrEqual(256 * 1024);
+      const saved: unknown = JSON.parse(writtenResponse);
+      expect(saved).toMatchObject({
+        headers: { 'set-cookie': '[REDACTED]' },
+        body: {
+          stop_reason: 'end_turn',
+          content: expect.arrayContaining([
+            expect.objectContaining({ type: 'server_tool_use', id: 'search_1' }),
+            searchResult,
+            { type: 'text', text: answer, citations: [citation] },
+          ]),
+        },
+      });
+      if (clipped) expect(saved).toHaveProperty('body._capture', { truncated: true });
+      else {
+        expect(saved).not.toHaveProperty('body._capture');
+        expect(saved).toHaveProperty('body.content.0.thinking', thinking.repeat(3000));
+      }
+      expect(saved).not.toHaveProperty('preview');
+      expect(saved).not.toHaveProperty('body.events');
+
+      const detail = await app.inject(`/api/admin/usage/logs/${id}/detail`);
+      expect(detail.statusCode).toBe(200);
+      expect(detail.json().detail.upstreamResponse).toEqual(saved);
+    },
+  );
+
   it('preserves documents, native tools, and search results in a streamed DeepSeek response', async () => {
     fixture.provider = 'deepseek';
     const request = {

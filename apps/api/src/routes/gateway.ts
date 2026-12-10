@@ -793,7 +793,9 @@ async function gatewayHandler(
 
       if (upstreamIsEventStream) {
         const bridge = prepared.createStreamBridge();
-        const detailCollector = new SseDetailCollector();
+        const detailCollector = new SseDetailCollector(
+          endpoint === 'messages' ? endpoint : undefined,
+        );
         let streamResponse: KeyMiddlewareResponse | undefined;
         if (prepared.clientWantsStream) {
           streamResponse = await beginEventStream({
@@ -806,30 +808,38 @@ async function gatewayHandler(
           statusCode = streamResponse.status;
         }
 
-        if (upstream.body) {
-          const reader = upstream.body.getReader();
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            detailCollector.feed(value);
-            const clientChunks = bridge.feed(value);
-            if (!firstTokenAt && bridge.hasGeneratedOutput) firstTokenAt = Date.now();
-            if (!firstVisibleTokenAt && bridge.hasVisibleOutput) firstVisibleTokenAt = Date.now();
-            if (bridge.hasVisibleOutput) advanceCallStatus('responding');
-            else if (bridge.hasGeneratedOutput) advanceCallStatus('thinking');
-            if (prepared.clientWantsStream) {
-              for (const chunk of clientChunks) {
-                await writeResponseChunk({
-                  reply,
-                  ...(middlewareSession ? { middleware: middlewareSession } : {}),
-                  stream: streamResponse!,
-                  chunk,
-                });
+        try {
+          if (upstream.body) {
+            const reader = upstream.body.getReader();
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              detailCollector.feed(value);
+              const clientChunks = bridge.feed(value);
+              if (!firstTokenAt && bridge.hasGeneratedOutput) firstTokenAt = Date.now();
+              if (!firstVisibleTokenAt && bridge.hasVisibleOutput) firstVisibleTokenAt = Date.now();
+              if (bridge.hasVisibleOutput) advanceCallStatus('responding');
+              else if (bridge.hasGeneratedOutput) advanceCallStatus('thinking');
+              if (streamResponse) {
+                for (const chunk of clientChunks) {
+                  await writeResponseChunk({
+                    reply,
+                    ...(middlewareSession ? { middleware: middlewareSession } : {}),
+                    stream: streamResponse,
+                    chunk,
+                  });
+                }
               }
             }
           }
+          detailCollector.feed(new Uint8Array(), true);
+        } finally {
+          upstreamResponse = {
+            status: upstream.status,
+            headers: Object.fromEntries(upstream.headers.entries()),
+            body: detailCollector.snapshot(),
+          };
         }
-        detailCollector.feed(new Uint8Array(), true);
         const finalChunks = bridge.feed(new Uint8Array(), true);
         if (prepared.clientWantsStream) {
           for (const chunk of finalChunks) {
@@ -844,12 +854,6 @@ async function gatewayHandler(
         usage = bridge.usage;
         errorCode = bridge.errorCode;
         traceOutput = outputForTrace(bridge.completedResponse);
-        upstreamResponse = {
-          status: upstream.status,
-          headers: Object.fromEntries(upstream.headers.entries()),
-          body: detailCollector.snapshot(),
-        };
-
         if (prepared.clientWantsStream) {
           reply.raw.end();
         } else if (bridge.completedResponse) {
