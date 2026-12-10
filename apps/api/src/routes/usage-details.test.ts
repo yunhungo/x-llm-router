@@ -1,3 +1,8 @@
+/**
+ * @created 2026-08-28
+ * @description 验证调用明细接口的流式响应展示和凭据保护。
+ * @author yunhungo
+ */
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -118,6 +123,91 @@ describe('usage detail credentials', () => {
     expect(response.body).not.toContain(rawKey);
     expect(response.body).not.toContain(rawUpstreamKey);
     expect(response.json().detail.upstreamCurl).toContain('Bearer <UPSTREAM_CREDENTIAL>');
+  });
+
+  it('shows search results and citations from a previously stored Messages stream', async () => {
+    const searchResult = {
+      type: 'web_search_tool_result',
+      tool_use_id: 'srvtoolu_1',
+      content: [{ type: 'web_search_result', title: 'Example source', url: 'https://example.com' }],
+    };
+    const citation = {
+      type: 'web_search_result_location',
+      title: 'Example source',
+      url: 'https://example.com',
+    };
+    const events = [
+      {
+        type: 'message_start',
+        message: { id: 'msg_1', type: 'message', content: [], usage: { input_tokens: 20 } },
+      },
+      {
+        type: 'content_block_start',
+        index: 0,
+        content_block: { type: 'server_tool_use', name: 'web_search', id: 'srvtoolu_1', input: {} },
+      },
+      {
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'input_json_delta', partial_json: '{"query":"test",' },
+      },
+      {
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'input_json_delta', partial_json: `"api_key":"${rawUpstreamKey}"}` },
+      },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'content_block_start', index: 1, content_block: searchResult },
+      { type: 'content_block_stop', index: 1 },
+      { type: 'content_block_start', index: 2, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 2, delta: { type: 'text_delta', text: 'Found ' } },
+      { type: 'content_block_delta', index: 2, delta: { type: 'text_delta', text: 'a source.' } },
+      { type: 'content_block_delta', index: 2, delta: { type: 'citations_delta', citation } },
+      { type: 'content_block_stop', index: 2 },
+      {
+        type: 'message_delta',
+        delta: { stop_reason: 'end_turn' },
+        usage: { output_tokens: 5, server_tool_use: { web_search_requests: 1, tool_search: 1 } },
+      },
+      { type: 'message_stop' },
+    ];
+    query.mockResolvedValueOnce({
+      rows: [
+        {
+          ...detailRow(),
+          endpoint: 'messages',
+          upstreamResponse: {
+            status: 200,
+            body: { stream: true, events, truncated: false },
+          },
+        },
+      ],
+    });
+
+    const response = await app.inject(`/api/admin/usage/logs/${usageLogId}/detail`);
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().detail.upstreamResponse.body).toEqual({
+      id: 'msg_1',
+      type: 'message',
+      content: [
+        {
+          type: 'server_tool_use',
+          name: 'web_search',
+          id: 'srvtoolu_1',
+          input: { query: 'test', api_key: '[REDACTED]' },
+        },
+        searchResult,
+        { type: 'text', text: 'Found a source.', citations: [citation] },
+      ],
+      stop_reason: 'end_turn',
+      usage: {
+        input_tokens: 20,
+        output_tokens: 5,
+        server_tool_use: { web_search_requests: 1, tool_search: 1 },
+      },
+    });
+    expect(response.body).not.toContain(rawUpstreamKey);
   });
 
   it('reports that older details do not have a preserved key', async () => {

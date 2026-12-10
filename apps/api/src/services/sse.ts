@@ -4,6 +4,7 @@
  * @author yunhungo
  */
 import { emptyUsage, extractMessagesTokenUsage, extractTokenUsage, type TokenUsage } from './usage';
+import { redactSensitive } from './usage-details';
 
 interface ChatToolCallAccumulator {
   id?: string;
@@ -277,16 +278,122 @@ export class SseAccumulator {
   }
 }
 
+function jsonRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+interface StoredMessageBlock {
+  content: Record<string, unknown>;
+  inputJson: string;
+}
+
+function appendMessageDelta(block: StoredMessageBlock, delta: Record<string, unknown>): boolean {
+  if (delta.type === 'input_json_delta' && typeof delta.partial_json === 'string') {
+    block.inputJson += delta.partial_json;
+    return true;
+  }
+  if (delta.type === 'citations_delta' && jsonRecord(delta.citation)) {
+    const citations: unknown[] = Array.isArray(block.content.citations)
+      ? block.content.citations
+      : [];
+    block.content.citations = [...citations, delta.citation];
+    return true;
+  }
+  const field =
+    delta.type === 'text_delta'
+      ? 'text'
+      : delta.type === 'thinking_delta'
+        ? 'thinking'
+        : delta.type === 'signature_delta'
+          ? 'signature'
+          : undefined;
+  if (!field || typeof delta[field] !== 'string') return false;
+  const current = block.content[field];
+  block.content[field] = (typeof current === 'string' ? current : '') + delta[field];
+  return true;
+}
+
+function mergeStoredMessages(
+  events: unknown[],
+  start: number,
+): Record<string, unknown> | undefined {
+  const initial = jsonRecord(jsonRecord(events[start])?.message);
+  if (!initial) return undefined;
+
+  let message = { ...initial };
+  let usage = jsonRecord(initial.usage);
+  const blocks: StoredMessageBlock[] = [];
+  if (Array.isArray(initial.content)) {
+    for (const value of initial.content) {
+      const content = jsonRecord(value);
+      if (!content) return undefined;
+      blocks.push({ content: { ...content }, inputJson: '' });
+    }
+  }
+
+  for (let index = start + 1; index < events.length; index += 1) {
+    const event = jsonRecord(events[index]);
+    switch (event?.type) {
+      case 'content_block_start': {
+        const content = jsonRecord(event.content_block);
+        if (!content || event.index !== blocks.length) return undefined;
+        blocks.push({ content: { ...content }, inputJson: '' });
+        break;
+      }
+      case 'content_block_delta': {
+        const block = typeof event.index === 'number' ? blocks[event.index] : undefined;
+        const delta = jsonRecord(event.delta);
+        if (!block || !delta || !appendMessageDelta(block, delta)) return undefined;
+        break;
+      }
+      case 'message_delta': {
+        message = { ...message, ...jsonRecord(event.delta) };
+        const nextUsage = jsonRecord(event.usage);
+        if (nextUsage) usage = { ...usage, ...nextUsage };
+        break;
+      }
+      case 'message_stop': {
+        try {
+          for (const block of blocks) {
+            if (block.inputJson) {
+              // Stored deltas contain strings; redact fields once the JSON is decoded.
+              block.content.input = redactSensitive(JSON.parse(block.inputJson));
+            }
+          }
+        } catch {
+          return undefined;
+        }
+        return {
+          ...message,
+          content: blocks.map((block) => block.content),
+          ...(usage && { usage }),
+        };
+      }
+      case 'error':
+        return undefined;
+    }
+  }
+  return undefined;
+}
+
 export function mergeStoredSseSnapshot(value: unknown): unknown {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
-  const snapshot = value as Record<string, unknown>;
-  if (snapshot.stream !== true || snapshot.truncated === true || !Array.isArray(snapshot.events)) {
+  const snapshot = jsonRecord(value);
+  if (snapshot?.stream !== true || snapshot.truncated === true || !Array.isArray(snapshot.events)) {
     return value;
+  }
+
+  const events: unknown[] = snapshot.events;
+  const messagesStart = events.findIndex((event) => jsonRecord(event)?.type === 'message_start');
+  if (messagesStart !== -1) {
+    // Keep the original events when the stored message cannot be assembled completely.
+    return mergeStoredMessages(events, messagesStart) ?? value;
   }
 
   const accumulator = new SseAccumulator();
   const encoder = new TextEncoder();
-  for (const event of snapshot.events) {
+  for (const event of events) {
     accumulator.feed(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
   }
   accumulator.feed(new Uint8Array(), true);
