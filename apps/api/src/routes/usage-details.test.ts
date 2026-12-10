@@ -210,6 +210,55 @@ describe('usage detail credentials', () => {
     expect(response.body).not.toContain(rawUpstreamKey);
   });
 
+  it('shows the saved part of a legacy Messages preview as JSON and marks it incomplete', async () => {
+    const preview = JSON.stringify({
+      status: 200,
+      body: {
+        stream: true,
+        truncated: true,
+        events: [
+          { type: 'message_start', message: { id: 'msg_legacy', type: 'message', content: [] } },
+          {
+            type: 'content_block_start',
+            index: 0,
+            content_block: { type: 'thinking', thinking: '' },
+          },
+          {
+            type: 'content_block_delta',
+            index: 0,
+            delta: { type: 'thinking_delta', thinking: 'partial' },
+          },
+        ],
+      },
+    });
+    query.mockResolvedValueOnce({
+      rows: [
+        {
+          ...detailRow(),
+          endpoint: 'messages',
+          upstreamResponse: {
+            _truncated: true,
+            originalBytes: Buffer.byteLength(preview),
+            preview,
+          },
+        },
+      ],
+    });
+
+    const response = await app.inject(`/api/admin/usage/logs/${usageLogId}/detail`);
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().detail.upstreamResponse).toEqual({
+      status: 200,
+      body: {
+        id: 'msg_legacy',
+        type: 'message',
+        content: [{ type: 'thinking', thinking: 'partial' }],
+        _capture: { incomplete: true, truncated: true },
+      },
+    });
+  });
+
   it('reports that older details do not have a preserved key', async () => {
     query.mockResolvedValueOnce({
       rows: [{ ...detailRow(), routerApiTokenCiphertext: null }],

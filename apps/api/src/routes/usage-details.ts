@@ -1,9 +1,15 @@
+/**
+ * @created 2026-08-11
+ * @description 读取调用明细并提供脱敏或带凭据的请求复制接口。
+ * @author yunhungo
+ */
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import { getPool } from '../db/client';
 import { requireAdmin } from '../lib/admin-auth';
 import { decryptJson } from '../lib/crypto';
+import { jsonRecord } from '../services/messages-stream';
 import { mergeStoredSseSnapshot } from '../services/sse';
 import {
   buildStoredRequestCurl,
@@ -16,6 +22,19 @@ const copyQuerySchema = z.object({
   scope: z.enum(['client', 'upstream']),
   format: z.enum(['curl', 'javascript']),
 });
+
+function restoreMessagesPreview(value: unknown): unknown {
+  const response = jsonRecord(value);
+  if (response?._truncated !== true || typeof response.preview !== 'string') return value;
+  try {
+    const decoded = jsonRecord(JSON.parse(response.preview));
+    const body = jsonRecord(decoded?.body);
+    if (body?.stream === true && Array.isArray(body.events)) return decoded;
+  } catch {
+    // Some historical previews end in the middle of a JSON value.
+  }
+  return value;
+}
 
 export async function usageDetailRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('onRequest', requireAdmin);
@@ -55,15 +74,14 @@ export async function usageDetailRoutes(app: FastifyInstance): Promise<void> {
     }
     const clientRequest = prepareStoredRequest(row.clientRequest);
     const upstreamRequest = prepareStoredRequest(row.upstreamRequest);
-    const upstreamResponse =
-      row.upstreamResponse &&
-      typeof row.upstreamResponse === 'object' &&
-      !Array.isArray(row.upstreamResponse)
-        ? {
-            ...row.upstreamResponse,
-            body: mergeStoredSseSnapshot(row.upstreamResponse.body),
-          }
+    const savedResponse =
+      row.endpoint === 'messages'
+        ? restoreMessagesPreview(row.upstreamResponse)
         : row.upstreamResponse;
+    const responseObject = jsonRecord(savedResponse);
+    const upstreamResponse = responseObject
+      ? { ...responseObject, body: mergeStoredSseSnapshot(responseObject.body) }
+      : savedResponse;
     return {
       detail: {
         ...row,
