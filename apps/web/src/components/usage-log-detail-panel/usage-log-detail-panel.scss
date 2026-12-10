@@ -1,3 +1,8 @@
+/**
+ * @created 2026-08-11
+ * @description 定义调用记录明细、复制操作和元信息布局。
+ * @author yunhungo
+ */
 .usage-log-row {
   cursor: pointer;
 }
@@ -42,15 +47,6 @@
   border-radius: 7px;
   background: var(--canvas);
 }
-.usage-detail-topbar {
-  min-height: 49px;
-  padding: 7px 10px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  border-bottom: 1px solid var(--hairline);
-}
 .usage-detail-tabs {
   display: flex;
   align-items: center;
@@ -58,6 +54,7 @@
   overflow-x: auto;
 }
 .usage-detail-tabs button {
+  flex: 0 0 auto;
   height: 30px;
   padding: 0 10px;
   border: 0;
@@ -67,6 +64,9 @@
   font-size: 11px;
   white-space: nowrap;
   cursor: pointer;
+}
+.usage-detail-tabs button:focus-visible {
+  outline-offset: -2px;
 }
 .usage-detail-tabs button.active {
   background: var(--ink);
@@ -110,11 +110,18 @@
   color: var(--danger-text);
   font-size: 10px;
 }
-.usage-detail-models {
+.usage-detail-footer {
   min-height: 39px;
   padding: 8px 12px;
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+.usage-detail-models {
+  display: flex;
+  flex-wrap: wrap;
   gap: 20px;
   color: var(--mute);
   font-size: 10px;
@@ -136,13 +143,6 @@
 }
 
 @media (max-width: 760px) {
-  .usage-detail-topbar {
-    align-items: stretch;
-    flex-direction: column;
-  }
-  .usage-detail-retention {
-    padding: 0 3px;
-  }
   .usage-detail-models {
     align-items: flex-start;
     flex-direction: column;

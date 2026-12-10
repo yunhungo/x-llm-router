@@ -52,10 +52,14 @@ const basicSetup = {
 
 export function JsonCodeViewer({
   value,
+  documentKey,
+  tabs,
   actions,
   feedback,
 }: {
   value: string;
+  documentKey: string;
+  tabs?: ReactNode;
   actions: ReactNode;
   feedback?: ReactNode;
 }) {
@@ -120,30 +124,36 @@ export function JsonCodeViewer({
       }}
     >
       <div className='json-code-toolbar'>
-        <button
-          type='button'
-          className='json-code-search-toggle'
-          onClick={() => {
-            if (editorRef.current) openSearchPanel(editorRef.current);
-          }}
-          title='搜索 JSON（⌘F / Ctrl+F）'
-        >
-          <Search size={15} /> 搜索
-        </button>
-        <div className='json-code-actions'>{actions}</div>
-        <button
-          ref={toggleRef}
-          type='button'
-          className='json-code-fullscreen-toggle'
-          onClick={toggleFullscreen}
-          aria-label={fullscreen ? '退出全屏' : '全屏查看 JSON'}
-          title={fullscreen ? '退出全屏' : '全屏查看 JSON'}
-        >
-          {fullscreen ? <Minimize size={15} /> : <Maximize size={15} />}
-        </button>
+        <div className='json-code-toolbar-start'>
+          {fullscreen ? null : tabs}
+          <button
+            type='button'
+            className='json-code-search-toggle'
+            onClick={() => {
+              if (editorRef.current) openSearchPanel(editorRef.current);
+            }}
+            title='搜索 JSON（⌘F / Ctrl+F）'
+          >
+            <Search size={15} /> 搜索
+          </button>
+        </div>
+        <div className='json-code-actions'>
+          {actions}
+          <button
+            ref={toggleRef}
+            type='button'
+            className='json-code-fullscreen-toggle'
+            onClick={toggleFullscreen}
+            aria-label={fullscreen ? '退出全屏' : '全屏查看 JSON'}
+            title={fullscreen ? '退出全屏' : '全屏查看 JSON'}
+          >
+            {fullscreen ? <Minimize size={15} /> : <Maximize size={15} />}
+          </button>
+        </div>
       </div>
       {feedback}
       <CodeMirror
+        key={documentKey}
         className='json-code-editor'
         value={value}
         theme={resolvedTheme}

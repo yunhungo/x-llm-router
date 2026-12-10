@@ -13,7 +13,7 @@ import { JsonCodeViewer } from '@/components/JsonCodeViewer/JsonCodeViewer';
 import { SplitCopyButton, type CopyMode } from '../split-copy-button';
 import { Skeleton, Toast } from '../ui';
 import { requestJavaScript, requestJson } from './request-copy';
-import './usage-log-detail-panel.css';
+import './usage-log-detail-panel.scss';
 
 type DetailTab = 'client' | 'upstream' | 'response' | 'error';
 type RequestScope = 'client' | 'upstream';
@@ -122,11 +122,11 @@ export function UsageLogDetailPanel({
     }
   };
 
-  if (error) return <div className="usage-detail-empty error">{error}</div>;
+  if (error) return <div className='usage-detail-empty error'>{error}</div>;
   if (!response) return <Skeleton height={210} />;
   if (!response.detail) {
     return (
-      <div className="usage-detail-empty">
+      <div className='usage-detail-empty'>
         {response.expired ? '调用明细已超过 30 天并过期。' : '该历史调用未采集请求与返回明细。'}
       </div>
     );
@@ -134,40 +134,37 @@ export function UsageLogDetailPanel({
   const detail = response.detail;
 
   return (
-    <div className="usage-detail-panel">
-      <div className="usage-detail-topbar">
-        <div className="usage-detail-tabs" role="tablist">
-          {tabs.map((value) => (
-            <button
-              key={value}
-              role="tab"
-              aria-selected={tab === value}
-              className={tab === value ? 'active' : ''}
-              onClick={() => {
-                setTab(value);
-                setCopySuccess(undefined);
-                setCopyError('');
-              }}
-            >
-              {tabLabels[value]}
-            </button>
-          ))}
-        </div>
-        <div className="usage-detail-retention">
-          <ShieldCheck size={13} /> 凭据已脱敏 · 保留至{' '}
-          {new Date(detail.expiresAt).toLocaleDateString('zh-CN')}
-        </div>
-      </div>
+    <div className='usage-detail-panel'>
       <JsonCodeViewer
-        key={`${usageLogId}-${tab}`}
+        documentKey={`${usageLogId}-${tab}`}
         value={content}
+        tabs={
+          <div className='usage-detail-tabs' role='tablist' aria-label='调用明细'>
+            {tabs.map((value) => (
+              <button
+                key={value}
+                type='button'
+                role='tab'
+                aria-selected={tab === value}
+                className={tab === value ? 'active' : ''}
+                onClick={() => {
+                  setTab(value);
+                  setCopySuccess(undefined);
+                  setCopyError('');
+                }}
+              >
+                {tabLabels[value]}
+              </button>
+            ))}
+          </div>
+        }
         actions={
           <>
             <button
-              type="button"
-              className="usage-detail-copy"
+              type='button'
+              className='usage-detail-copy'
               onClick={() => void copy(content, 'JSON')}
-              aria-label="复制 JSON"
+              aria-label='复制 JSON'
             >
               <Copy size={14} />
               复制 JSON
@@ -196,25 +193,31 @@ export function UsageLogDetailPanel({
         feedback={
           <>
             {copySuccess ? (
-              <Toast tone="success" onDismiss={() => setCopySuccess(undefined)}>
+              <Toast tone='success' onDismiss={() => setCopySuccess(undefined)}>
                 {copySuccess.message}
               </Toast>
             ) : null}
             {copyError ? (
-              <div className="usage-detail-copy-error" role="alert">
+              <div className='usage-detail-copy-error' role='alert'>
                 {copyError}
               </div>
             ) : null}
           </>
         }
       />
-      <div className="usage-detail-models">
-        <span>
-          请求模型 <code>{detail.requestedModel}</code>
-        </span>
-        <span>
-          上游模型 <code>{detail.upstreamModel}</code>
-        </span>
+      <div className='usage-detail-footer'>
+        <div className='usage-detail-models'>
+          <span>
+            请求模型 <code>{detail.requestedModel}</code>
+          </span>
+          <span>
+            上游模型 <code>{detail.upstreamModel}</code>
+          </span>
+        </div>
+        <div className='usage-detail-retention'>
+          <ShieldCheck size={13} /> 凭据已脱敏 · 保留至{' '}
+          {new Date(detail.expiresAt).toLocaleDateString('zh-CN')}
+        </div>
       </div>
     </div>
   );
