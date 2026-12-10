@@ -79,10 +79,10 @@
 }
 
 .key-usage-virtual-table {
-  --key-usage-table-columns: 44px 100px minmax(120px, 1.25fr) minmax(110px, 1.1fr)
+  --key-usage-table-columns: 44px 128px minmax(120px, 1.25fr) minmax(110px, 1.1fr)
     minmax(145px, 1.35fr) 152px 90px 142px 102px;
   display: grid;
-  min-width: 1000px;
+  min-width: 1040px;
 }
 
 .key-usage-virtual-table thead {
