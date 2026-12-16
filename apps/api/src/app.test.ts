@@ -1,3 +1,8 @@
+/**
+ * @created 2026-08-11
+ * @description 验证嵌入式前端静态资源缓存、SPA 回退、健康探针与来源校验行为。
+ * @author yunhungo
+ */
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -32,6 +37,7 @@ describe('embedded web application', () => {
     webRoot = await mkdtemp(join(tmpdir(), 'x-router-web-'));
     await mkdir(join(webRoot, 'assets'));
     await writeFile(join(webRoot, 'index.html'), '<!doctype html><title>xRouter</title>');
+    await writeFile(join(webRoot, 'favicon.svg'), '<svg></svg>');
     await writeFile(join(webRoot, 'assets', 'app.js'), 'globalThis.xRouter = true;');
 
     process.env.DATABASE_URL = 'postgresql://example';
@@ -68,10 +74,32 @@ describe('embedded web application', () => {
     });
     expect(indexResponse.statusCode).toBe(200);
     expect(indexResponse.body).toContain('<title>xRouter</title>');
+    expect(indexResponse.headers['cache-control']).toBe('no-cache');
+
+    const headIndexResponse = await app.inject({
+      method: 'HEAD',
+      url: '/',
+      headers: { accept: 'text/html' },
+    });
+    expect(headIndexResponse.statusCode).toBe(200);
+    expect(headIndexResponse.headers['cache-control']).toBe('no-cache');
+
+    const explicitIndexResponse = await app.inject({
+      method: 'GET',
+      url: '/index.html',
+      headers: { accept: 'text/html' },
+    });
+    expect(explicitIndexResponse.statusCode).toBe(200);
+    expect(explicitIndexResponse.headers['cache-control']).toBe('no-cache');
+
+    const faviconResponse = await app.inject({ method: 'GET', url: '/favicon.svg' });
+    expect(faviconResponse.statusCode).toBe(200);
+    expect(faviconResponse.headers['cache-control']).toBe('no-cache');
 
     const assetResponse = await app.inject({ method: 'GET', url: '/assets/app.js' });
     expect(assetResponse.statusCode).toBe(200);
     expect(assetResponse.body).toContain('globalThis.xRouter');
+    expect(assetResponse.headers['cache-control']).toBe('public, max-age=2592000, immutable');
   });
 
   it('exposes the running build revision on health endpoints', async () => {
@@ -101,6 +129,7 @@ describe('embedded web application', () => {
     });
     expect(webResponse.statusCode).toBe(200);
     expect(webResponse.body).toContain('<title>xRouter</title>');
+    expect(webResponse.headers['cache-control']).toBe('no-cache');
 
     const apiResponse = await app.inject({
       method: 'GET',

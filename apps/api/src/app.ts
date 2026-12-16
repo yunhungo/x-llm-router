@@ -4,6 +4,7 @@
  * @author yunhungo
  */
 import { randomUUID } from 'node:crypto';
+import { relative, resolve, sep } from 'node:path';
 
 import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
@@ -37,6 +38,11 @@ function requestOriginAllowed(request: FastifyRequest, configuredOrigin?: string
   if (!requestOrigin) return true;
   const expectedOrigin = configuredOrigin ?? `${request.protocol}://${request.host}`;
   return normalizedOrigin(requestOrigin) === normalizedOrigin(expectedOrigin);
+}
+
+function isImmutableWebAsset(webRoot: string, filePath: string): boolean {
+  const rel = relative(resolve(webRoot), resolve(filePath));
+  return rel.startsWith(`assets${sep}`);
 }
 
 export async function buildApp(): Promise<FastifyInstance> {
@@ -82,11 +88,17 @@ export async function buildApp(): Promise<FastifyInstance> {
     await app.register(cors, { origin: config.WEB_ORIGIN, credentials: true });
   }
   if (config.WEB_ROOT) {
+    const webRoot = config.WEB_ROOT;
     await app.register(staticFiles, {
-      root: config.WEB_ROOT,
+      root: webRoot,
       wildcard: false,
       maxAge: '30d',
       immutable: true,
+      setHeaders: (reply, filePath) => {
+        if (!isImmutableWebAsset(webRoot, filePath)) {
+          reply.header('cache-control', 'no-cache');
+        }
+      },
     });
   }
 
